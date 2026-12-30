@@ -1,0 +1,27 @@
+# Local development setup. Ports are open to this computer only.
+services:
+  db:
+    image: postgres:18
+    environment: {POSTGRES_USER: evalops, POSTGRES_PASSWORD: evalops, POSTGRES_DB: evalops}
+    volumes: ["pg:/var/lib/postgresql"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U evalops -h 127.0.0.1"]
+      interval: 3s
+      retries: 20
+  api:
+    build: .
+    ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://evalops:evalops@db:5432/evalops
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_RPM: ${GEMINI_RPM:-0}
+    volumes: ["appdata:/data"]
+    depends_on:
+      db: {condition: service_healthy}
+  mlflow:
+    build: .
+    command: mlflow ui --backend-store-uri sqlite:////data/mlflow.db --host 0.0.0.0 --port 5000
+    ports: ["127.0.0.1:${MLFLOW_PORT:-5000}:5000"]
+    volumes: ["appdata:/data"]
+    depends_on: [api]
+volumes: {pg: , appdata: }

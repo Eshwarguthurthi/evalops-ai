@@ -1,0 +1,1 @@
+{"name": "baseline", "chunk_words": 200, "overlap_words": 20, "top_k": 2, "min_score": 0.2, "provider": "offline", "prompt_version": "v1"}

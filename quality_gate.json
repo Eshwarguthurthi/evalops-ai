@@ -1,0 +1,12 @@
+{
+  "retrieval_hit_rate": {"min": 0.90},
+  "answer_accuracy": {"min": 0.80},
+  "refusal_accuracy": {"min": 0.70},
+  "false_refusal_rate": {"max": 0.10},
+  "ragas_semantic_similarity": {"min": 0.45},
+  "error_rate": {"max": 0.0},
+  "latency_p95_ms": {"max": 5000},
+  "judge_failures": {"max": 0, "only_if_judged": true},
+  "ragas_faithfulness": {"min": 0.85, "only_if_judged": true},
+  "ragas_context_recall": {"min": 0.85, "only_if_judged": true}
+}

@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EvalOps AI</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--bg:#f6f7f5;--card:#fff;--ink:#1c2522;--mute:#5d6965;--line:#dbe0dc;--accent:#0b6b57;--ok:#17693a;--okbg:#e2f2e7;--bad:#a5281b;--badbg:#fbe7e4}
+@media(prefers-color-scheme:dark){:root{--bg:#121715;--card:#1a211e;--ink:#e6ece9;--mute:#9aa7a2;--line:#2e3833;--accent:#58c4a8;--ok:#7fd49b;--okbg:#17352180;--bad:#ff9d90;--badbg:#48201b80}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+header{border-bottom:1px solid var(--line);background:var(--card)}header>div,main{max-width:1120px;margin:auto;padding:14px 20px}
+header>div{display:flex;gap:24px;align-items:center;flex-wrap:wrap}h1{font-size:18px;margin:0}h2{font-size:16px;margin:28px 0 10px}
+nav{display:flex;gap:4px}button,select,input{font:inherit;color:inherit;border:1px solid var(--line);background:var(--card);border-radius:6px;padding:7px 12px}
+button{cursor:pointer}button:disabled{opacity:.5;cursor:default}nav button{border-color:transparent}nav button[aria-current=page]{color:var(--accent);font-weight:600;border-color:var(--accent)}
+.primary{background:var(--accent);color:var(--card);border-color:var(--accent);font-weight:600}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.stats{display:flex;flex-wrap:wrap;border:1px solid var(--line);background:var(--card);border-radius:8px}.stats div{padding:12px 20px;flex:1 1 130px}
+.stats b{display:block;font-size:21px;font-variant-numeric:tabular-nums}.mute,.stats span{color:var(--mute);font-size:13px}
+form,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}form input[type=text]{flex:1 1 280px}label{display:flex;gap:6px;align-items:center}
+.panel{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:16px;margin-top:12px}.panel h2:first-child{margin-top:0}
+.wrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:var(--card)}table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:13px;color:var(--mute);font-weight:600}tr:last-child td{border-bottom:0}
+.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}td button{padding:3px 9px}
+.tag{padding:2px 8px;border-radius:4px;font-size:13px;white-space:nowrap;background:var(--bg)}.ok{color:var(--ok);background:var(--okbg)}.bad{color:var(--bad);background:var(--badbg)}
+.chunk{border-top:1px solid var(--line);padding:10px 0;overflow-wrap:anywhere}#msg{color:var(--bad);min-height:1.5em}
+</style>
+</head>
+<body>
+<header><div><h1>EvalOps AI</h1><nav aria-label="Pages"><button data-tab="traces">Requests</button><button data-tab="runs">Evaluations</button><button data-tab="compare">Compare</button></nav></div></header>
+<main><div id="msg" role="status"></div><div id="view"></div></main>
+<script>
+// All content is added as text, never as HTML, so traced questions and answers cannot run scripts.
+const $=id=>document.getElementById(id);
+function h(tag,props={},...kids){const e=document.createElement(tag);for(const[k,v]of Object.entries(props)){if(k in e)e[k]=v;else e.setAttribute(k,v)}e.append(...kids.flat().map(k=>k??''));return e}
+async function api(path,body){const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});
+ const d=await r.json().catch(()=>({}));if(!r.ok){const m=d.detail;throw Error(typeof m==='string'?m:m?.message||'Request failed ('+r.status+')')}return d}
+const guard=fn=>async(...a)=>{$('msg').textContent='';try{await fn(...a)}catch(e){$('msg').textContent=e.message}};
+const when=t=>new Date(t).toLocaleString();const ms=v=>Math.round(v)+' ms';const usd=v=>v==null?'unknown':'$'+v.toFixed(v&&v<.01?6:2);
+const tag=(t,ok)=>h('span',{className:'tag '+(ok===true?'ok':ok===false?'bad':'')},t);
+const isPct=k=>/(rate|accuracy|mrr|recall|similarity|faithfulness|correctness)$/.test(k);
+const label=k=>{const s=k.replace(/_/g,' ').replace(/ragas/,'Ragas').replace(/\bmrr\b/,'MRR').replace(/\bms\b/,'(ms)').replace(/\busd\b/,'(USD)');return s[0].toUpperCase()+s.slice(1)};
+const num=(k,v)=>v==null?'–':isPct(k)?(v*100).toFixed(1)+'%':k.endsWith('usd')?usd(v):Math.round(v).toLocaleString();
+function table(heads,rows,empty){if(!rows.length)return h('p',{className:'mute'},empty);return h('div',{className:'wrap'},h('table',{},h('thead',{},h('tr',{},heads.map(x=>h('th',{className:x[0]==='#'?'n':''},x.replace('#',''))))),h('tbody',{},rows.map(r=>h('tr',{},r.map((c,i)=>h('td',{className:heads[i][0]==='#'?'n':''},c)))))))}
+let tab,seq=0;const view=$('view');
+const configPicker=(cs,pick)=>h('select',{ariaLabel:'Config'},cs.map(c=>h('option',{value:c.name,selected:c.name===pick},c.name)));
+function traceBox(t){return h('div',{className:'panel'},h('h2',{},t.question),h('p',{},t.answer||t.error||'No answer'),
+ h('div',{className:'row mute'},t.error?tag('Error',false):t.refused?tag('Refused'):tag('Answered',true),`${t.provider} / ${t.model}`,h('span',{},`Retrieval ${ms(t.retrieval_ms)}, generation ${ms(t.generation_ms)}, total ${ms(t.total_ms)}`),h('span',{},`${t.input_tokens} in + ${t.output_tokens} out tokens${t.tokens_estimated?' (word-count estimate)':''}`),h('span',{},'Cost '+usd(t.cost_usd))),
+ h('h2',{},'Retrieved chunks'),t.chunks.length?t.chunks.map(c=>h('div',{className:'chunk'},h('div',{className:'mute'},c.source+(c.score==null?'':' · similarity '+c.score.toFixed(3))),c.text)):h('p',{className:'mute'},'None recorded'))}
+const pages={
+async traces(my){const[s,ts,cs]=await Promise.all([api('/api/stats'),api('/api/traces?limit=50'),api('/api/configs')]);if(my!==seq)return;
+ const out=h('div'),q=h('input',{type:'text',required:true,maxLength:2000,placeholder:'How many days of annual leave do I get?',ariaLabel:'Question'}),c=configPicker(cs,'improved'),b=h('button',{className:'primary'},'Ask');
+ const open=guard(async id=>{const t=await api('/api/traces/'+id);out.replaceChildren(traceBox(t));out.scrollIntoView({block:'nearest'})});
+ const f=h('form',{onsubmit:guard(async e=>{e.preventDefault();b.disabled=true;try{const t=await api('/api/ask',{question:q.value,config:c.value});if(my!==seq)return;await show('traces');view.querySelector('.slot').replaceChildren(traceBox(t))}finally{b.disabled=false}})},q,c,b);out.className='slot';
+ view.replaceChildren(h('div',{className:'stats'},[['Live requests',s.requests],['Average time',ms(s.avg_ms)],['95th percentile',ms(s.p95_ms)],['Tokens',s.tokens.toLocaleString()],[s.unpriced?`Cost (${s.unpriced} unpriced)`:'Cost',usd(s.cost_usd)],['Refused',s.refused],['Errors',s.errors]].map(([k,v])=>h('div',{},h('b',{},String(v)),h('span',{},k)))),
+ h('h2',{},'Ask a question'),f,out,h('h2',{},'Latest requests'),table(['Time','Source','Question','Result','#Total','#Tokens','#Cost',''],ts.map(t=>[when(t.created_at),t.source,t.question,t.error?tag('Error',false):t.refused?tag('Refused'):tag('Answered',true),ms(t.total_ms),String(t.input_tokens+t.output_tokens),usd(t.cost_usd),h('button',{onclick:()=>open(t.id),ariaLabel:'View request: '+t.question},'View')]),'No requests yet. Ask a question above.'))},
+async runs(my){const[rs,cs]=await Promise.all([api('/api/runs'),api('/api/configs')]);if(my!==seq)return;
+ const out=h('div'),c=configPicker(cs,'improved'),j=h('input',{type:'checkbox'}),active=rs.some(r=>r.status==='running'),b=h('button',{className:'primary',disabled:active},active?'Running…':'Run evaluation');
+ const open=guard(async id=>{const r=await api('/api/runs/'+id);const bad=r.results.filter(x=>x.scores[x.answerable?'answer_correct':'refusal_correct']!==1);
+  out.replaceChildren(h('div',{className:'panel'},h('h2',{},`${r.config_name}, ${when(r.created_at)}`),r.error?h('p',{className:'bad'},r.error):'',r.mlflow_error?h('p',{className:'bad'},'MLflow logging failed: '+r.mlflow_error):'',
+  h('h2',{},'Quality gate'),table(['Metric','#Score','#Limit','Result'],r.gate_checks.map(g=>[label(g.metric),num(g.metric,g.value),g.min!=null?'at least '+num(g.metric,g.min):'at most '+num(g.metric,g.max),tag(g.passed?'Pass':'Fail',g.passed)]),'No checks ran.'),
+  h('h2',{},'All metrics'),table(['Metric','#Value'],Object.entries(r.metrics).map(([k,v])=>[label(k),num(k,v)]),'No metrics.'),
+  h('h2',{},`Wrong answers (${bad.length} of ${r.results.length})`),!r.results.length?h('p',{className:'mute'},'No questions were scored.'):table(['ID','Question','Expected','Got'],bad.map(x=>[x.question_id,x.question,x.expected,x.answer]),'Every question passed.')));out.scrollIntoView({block:'nearest'})});
+ view.replaceChildren(h('h2',{},'Run the evaluation set'),h('form',{onsubmit:guard(async e=>{e.preventDefault();b.disabled=true;try{await api('/api/runs',{config:c.value,judge:j.checked});await show('runs')}finally{b.disabled=false}})},c,h('label',{},j,'Add LLM-judged Ragas metrics (needs a Gemini key)'),b),
+ h('h2',{},'History'),table(['Time','Config','#Answer accuracy','#Refusal accuracy','#Retrieval hits','Gate',''],rs.map(r=>[when(r.created_at),r.config_name,...['answer_accuracy','refusal_accuracy','retrieval_hit_rate'].map(k=>num(k,r.metrics[k])),r.status==='running'?tag('Running'):r.status==='failed'?tag('Run error',false):tag(r.gate_passed?'Passed':'Failed',r.gate_passed),r.status==='running'?'':h('button',{onclick:()=>open(r.id),ariaLabel:'View run '+r.config_name},'View')]),'No evaluations yet.'),out);
+ if(active)setTimeout(()=>{if(my===seq)show('runs')},2000)},
+async compare(my){const rs=(await api('/api/runs')).filter(r=>r.status==='completed');if(my!==seq)return;
+ if(rs.length<2){view.replaceChildren(h('p',{},'Run at least two evaluations to compare them.'));return}
+ const pick=i=>h('select',{ariaLabel:i?'Before':'After'},rs.map((r,n)=>h('option',{value:r.id,selected:n===i},`${r.config_name}, ${when(r.created_at)}`))),a=pick(1),b=pick(0),out=h('div');
+ const go=guard(async()=>{const d=await api(`/api/compare?a=${a.value}&b=${b.value}`);const lower=k=>/false_refusal|error|latency|tokens|cost|failures/.test(k);
+  out.replaceChildren(h('h2',{},'Metric changes'),table(['Metric','#Before','#After','#Change'],d.metrics.map(m=>{const x=m.delta;let t='–';if(x!=null)t=(x>0?'+':x<0?'−':'')+(isPct(m.metric)?(Math.abs(x)*100).toFixed(1)+' pts':num(m.metric,Math.abs(x)));return[label(m.metric),num(m.metric,m.a),num(m.metric,m.b),x?tag(t,lower(m.metric)?x<0:x>0):t]}),''),
+  h('h2',{},'Questions that changed'),h('p',{},'Now correct: '+(d.fixed.join(', ')||'none')),h('p',{},'Now wrong: '+(d.broken.join(', ')||'none')))});
+ a.onchange=b.onchange=go;view.replaceChildren(h('div',{className:'row'},h('label',{},'Before',a),h('label',{},'After',b)),out);await go()}};
+async function show(t){tab=t;const my=++seq;document.querySelectorAll('nav button').forEach(b=>b.dataset.tab===t?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));await pages[t](my)}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=guard(()=>show(b.dataset.tab)));guard(show)('traces');
+</script>
+</body></html>
